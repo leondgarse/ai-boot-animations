@@ -87,6 +87,8 @@ struct Config: Codable {
     var subtitleFadeSeconds = 0.5
     /// 字幕大小：第一句大约占窗口宽度的比例（0.6 = 60%）
     var subtitleWidthRatio = 0.6
+    /// [local patch] which animation to play: "random" or a key from Profile.animations
+    var animation = "random"
     var subtitles: [Subtitle] = [
         Subtitle(text: "Every answer... is already in my hand.", start: 3.2, end: 7.2),
         Subtitle(text: "All I lack... is your question.", start: 8.65, end: 11.6),
@@ -117,6 +119,7 @@ struct Config: Codable {
         subtitleFadeSeconds = get(.subtitleFadeSeconds, def.subtitleFadeSeconds)
         subtitleWidthRatio = get(.subtitleWidthRatio, def.subtitleWidthRatio)
         subtitles = get(.subtitles, def.subtitles)
+        animation = get(.animation, "random")
         // 1.0.0 的第二句是 "Now tell me yours."（8.9–11.3s），1.1.0 换了台词和配音；没被用户改过的就跟着换
         if def.subtitles.count > 1, let i = subtitles.firstIndex(where: { $0.text == "Now tell me yours." && $0.start == 8.9 && $0.end == 11.3 }) {
             subtitles[i] = def.subtitles[1]
@@ -1307,6 +1310,7 @@ func globalLog(_ m: String) { log(m) }
 
 final class SettingsWindow: NSWindowController {
     let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+    let animPicker = NSPopUpButton(frame: .zero, pullsDown: false)
     let intro = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     let loop = NSButton(checkboxWithTitle: "保留循环背景", target: nil, action: nil)
     let still = NSButton(checkboxWithTitle: "背景停在开屏最后一帧（不放循环，省电）", target: nil, action: nil)
@@ -1324,6 +1328,8 @@ final class SettingsWindow: NSWindowController {
         super.init(window: w)
         reloadPicker()
         picker.target = self; picker.action = #selector(picked)
+        animPicker.addItems(withTitles: ["动画：随机 Random"] + Profile.animations.map { "动画：\($0.menuTitle)" })
+        animPicker.target = self; animPicker.action = #selector(animPicked)
         intro.target = self; intro.action = #selector(toggled)
         loop.target = self; loop.action = #selector(toggled)
         still.target = self; still.action = #selector(toggled)
@@ -1339,7 +1345,7 @@ final class SettingsWindow: NSWindowController {
         tip.font = .systemFont(ofSize: 11); tip.textColor = .secondaryLabelColor
         for r in rows { r.widthAnchor.constraint(equalToConstant: 260).isActive = true
                         r.heightAnchor.constraint(equalToConstant: 46).isActive = true }
-        let stack = NSStackView(views: [picker, intro, loop, still] + rows + [b1, b2, b3, tip])
+        let stack = NSStackView(views: [picker, animPicker, intro, loop, still] + rows + [b1, b2, b3, tip])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 18, right: 20)
         stack.setCustomSpacing(16, after: picker); stack.setCustomSpacing(16, after: still); stack.setCustomSpacing(16, after: r2)
@@ -1371,6 +1377,7 @@ final class SettingsWindow: NSWindowController {
         guard let c = current else { return }
         intro.title = "打开 \(c.p.appName) 时播放开屏动画"
         intro.state = c.config.playIntro ? .on : .off
+        animPicker.selectItem(at: (Profile.animations.firstIndex { $0.key == c.config.animation } ?? -1) + 1)
         loop.state = c.config.loopBackground ? .on : .off
         still.state = c.config.staticBackground ? .on : .off
         rows[0].slider.doubleValue = c.config.residualAlpha
@@ -1378,6 +1385,11 @@ final class SettingsWindow: NSWindowController {
         rows.forEach { $0.refreshLabel() }
     }
     @objc func picked() { refresh() }
+    @objc func animPicked() {
+        let i = animPicker.indexOfSelectedItem
+        current?.update { $0.animation = i <= 0 ? "random" : Profile.animations[i - 1].key }
+        current?.refreshMenu()
+    }
     @objc func toggled() {
         current?.update { $0.playIntro = intro.state == .on; $0.loopBackground = loop.state == .on
                           $0.staticBackground = still.state == .on }
@@ -1398,6 +1410,10 @@ final class Controller: NSObject {
     var waiting: Timer?
     let submenu = NSMenu()
     var introItem: NSMenuItem!
+    var animMenuItem: NSMenuItem!
+    @objc func chooseAnim(_ sender: NSMenuItem) {
+        update { $0.animation = sender.representedObject as? String ?? "random" }; refreshMenu()
+    }
     var loopItem: NSMenuItem!
     var staticItem: NSMenuItem!
     var loopNowItem: NSMenuItem!   // 开着背景时是「关掉循环背景」，没开时是「开启循环背景」
@@ -1470,7 +1486,7 @@ final class Controller: NSObject {
     /// [local patch] pick a random animation and take its timing/subtitles; keep user's alpha/volume/toggles
     func pickAnimation() {
         let forced = CommandLine.arguments.firstIndex(of: "--anim").flatMap { i in i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : nil }
-        anim = Profile.animations.first { $0.key == forced } ?? Profile.animations.randomElement()!
+        anim = Profile.animations.first { $0.key == (forced ?? config.animation) } ?? Profile.animations.randomElement()!
         config.fadeStartSeconds = anim.defaults.fadeStartSeconds
         config.showSubtitles = anim.defaults.showSubtitles
         config.subtitles = anim.defaults.subtitles
@@ -1484,6 +1500,13 @@ final class Controller: NSObject {
         m.autoenablesItems = false   // 「暂停」在没开背景时要变灰，由 refreshMenu 自己定
         let h1 = NSMenuItem(title: "打开 \(p.appName) 时", action: nil, keyEquivalent: ""); h1.isEnabled = false
         m.addItem(h1)
+        let am = NSMenu()
+        for (i, key) in (["random"] + Profile.animations.map { $0.key }).enumerated() {
+            let it = NSMenuItem(title: i == 0 ? "随机 Random" : Profile.animations[i - 1].menuTitle, action: #selector(chooseAnim(_:)), keyEquivalent: "")
+            it.target = self; it.representedObject = key; am.addItem(it)
+        }
+        animMenuItem = NSMenuItem(title: "动画", action: nil, keyEquivalent: ""); animMenuItem.submenu = am
+        m.addItem(animMenuItem)
         introItem = item("播放开屏动画", #selector(toggleIntro))
         loopItem = item("保留循环背景", #selector(toggleLoop))
         staticItem = item("背景停在开屏最后一帧", #selector(toggleStatic))
@@ -1512,6 +1535,9 @@ final class Controller: NSObject {
     func refreshMenu() {
         app?.settings?.refresh()
         introItem.state = config.playIntro ? .on : .off
+        let chosen = Profile.animations.first { $0.key == config.animation }?.menuTitle ?? "随机 Random"
+        animMenuItem.title = "动画：\(chosen)"
+        animMenuItem.submenu?.items.forEach { $0.state = ($0.representedObject as? String) == config.animation || ($0.representedObject as? String == "random" && chosen == "随机 Random") ? .on : .off }
         loopItem.state = config.loopBackground ? .on : .off
         staticItem.state = config.staticBackground ? .on : .off
         let s = show.flatMap { $0.phase == .intro || $0.phase == .revealed ? $0 : nil }
