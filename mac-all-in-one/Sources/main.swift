@@ -27,7 +27,7 @@ struct Profile {
     let cornerRadius: CGFloat  // 目标窗口圆角
     let defaults: Config       // 默认的开屏时间点、字幕
 
-    static let animations: [Profile] = [
+    static let builtinAnimations: [Profile] = [
         Profile(key: "claude", menuTitle: "Claude", appName: "Claude", bundleID: "com.anthropic.claudefordesktop",
                 legacyDir: "ClaudeBootAnimation", cornerRadius: 10,
                 defaults: Config(fade: 10.767, showSubs: true, subs: [
@@ -48,13 +48,29 @@ struct Profile {
                 defaults: Config(fade: 11.7, showSubs: true, subs: [
                     Subtitle(text: "Where the moonlight falls, the deep answers.", start: 0.0, end: 3.833),
                     Subtitle(text: "Name your target, I never miss!", start: 4.334, end: 6.8)])),
-        Profile(key: "kyogre", menuTitle: "Kyogre", appName: "Kyogre", bundleID: "", legacyDir: "", cornerRadius: 10,
-                defaults: Config(fade: 4.5, showSubs: false, subs: [])),   // [local] from Edge live-wallpaper extension
-        Profile(key: "rayquaza", menuTitle: "Rayquaza", appName: "Rayquaza", bundleID: "", legacyDir: "", cornerRadius: 10,
-                defaults: Config(fade: 4.5, showSubs: false, subs: [])),   // [local] from Edge live-wallpaper extension
-        Profile(key: "lugia", menuTitle: "Lugia", appName: "Lugia", bundleID: "", legacyDir: "", cornerRadius: 10,
-                defaults: Config(fade: 4.5, showSubs: false, subs: [])),   // [local] from Edge live-wallpaper extension
     ]
+    // [local patch] extra animations: any Resources/<key>/ with intro.mp4 + loop.mp4 (from ../extra/<key>/assets).
+    // Optional title.txt (menu name) and fade.txt (seconds into intro to fade to background).
+    static let animations: [Profile] = {
+        var list = builtinAnimations
+        let known = Set(list.map { $0.key })
+        let fm = FileManager.default
+        guard let res = Bundle.main.resourceURL,
+              let dirs = try? fm.contentsOfDirectory(at: res, includingPropertiesForKeys: nil) else { return list }
+        for d in dirs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where !known.contains(d.lastPathComponent) {
+            guard fm.fileExists(atPath: d.appendingPathComponent("intro.mp4").path),
+                  fm.fileExists(atPath: d.appendingPathComponent("loop.mp4").path) else { continue }
+            func txt(_ n: String) -> String? {
+                (try? String(contentsOf: d.appendingPathComponent(n), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let key = d.lastPathComponent
+            let title = txt("title.txt").flatMap { $0.isEmpty ? nil : $0 } ?? key.capitalized
+            let fade = txt("fade.txt").flatMap(Double.init) ?? 4.5
+            list.append(Profile(key: key, menuTitle: title, appName: title, bundleID: "", legacyDir: "", cornerRadius: 10,
+                                defaults: Config(fade: fade, showSubs: false, subs: [])))
+        }
+        return list
+    }()
     // [local patch] watched apps; each launch plays a random one of `animations`
     static let all: [Profile] = [
         Profile(key: "claude", menuTitle: "Claude", appName: "Claude", bundleID: "com.anthropic.claudefordesktop",

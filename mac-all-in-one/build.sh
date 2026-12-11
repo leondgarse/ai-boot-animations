@@ -7,7 +7,8 @@ command -v swiftc >/dev/null || { echo "需要先装 Xcode 命令行工具：xco
 [[ -f VERSION ]] || { echo "找不到 VERSION 文件"; exit 1; }
 VERSION=$(tr -d '[:space:]' < VERSION)
 [[ -n "$VERSION" ]] || { echo "VERSION 文件为空"; exit 1; }
-typeset -A SRC=(claude ../claude gpt ../codex antigravity ../antigravity deepseek ../deepseek kyogre ../extra/kyogre rayquaza ../extra/rayquaza lugia ../extra/lugia)
+typeset -A SRC=(claude ../claude gpt ../codex antigravity ../antigravity deepseek ../deepseek)
+for d in ../extra/*(/N); do [[ -f $d/assets/loop.mp4 ]] && SRC[${d:t}]=$d; done   # [local] extra animations
 for k d in ${(kv)SRC}; do
   [[ -f "$d/assets/intro.mp4" && -f "$d/assets/loop.mp4" ]] || { echo "找不到 $k 的动画：$d/assets/"; exit 1; }
 done
@@ -25,6 +26,7 @@ rm -rf "$TMPB"
 for k d in ${(kv)SRC}; do
   mkdir -p "$APP/Contents/Resources/$k"
   cp "$d/assets/intro.mp4" "$d/assets/loop.mp4" "$APP/Contents/Resources/$k/"
+  for x in title.txt fade.txt; do [[ -f "$d/assets/$x" ]] && cp "$d/assets/$x" "$APP/Contents/Resources/$k/"; done
 done
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
