@@ -27,7 +27,7 @@ struct Profile {
     let cornerRadius: CGFloat  // 目标窗口圆角
     let defaults: Config       // 默认的开屏时间点、字幕
 
-    static let all: [Profile] = [
+    static let animations: [Profile] = [
         Profile(key: "claude", menuTitle: "Claude", appName: "Claude", bundleID: "com.anthropic.claudefordesktop",
                 legacyDir: "ClaudeBootAnimation", cornerRadius: 10,
                 defaults: Config(fade: 10.767, showSubs: true, subs: [
@@ -48,6 +48,13 @@ struct Profile {
                 defaults: Config(fade: 11.7, showSubs: true, subs: [
                     Subtitle(text: "Where the moonlight falls, the deep answers.", start: 0.0, end: 3.833),
                     Subtitle(text: "Name your target, I never miss!", start: 4.334, end: 6.8)])),
+    ]
+    // [local patch] watched apps; each launch plays a random one of `animations`
+    static let all: [Profile] = [
+        Profile(key: "claude", menuTitle: "Claude", appName: "Claude", bundleID: "com.anthropic.claudefordesktop",
+                legacyDir: "ClaudeBootAnimation", cornerRadius: 10, defaults: animations[0].defaults),
+        Profile(key: "ghostty", menuTitle: "Ghostty", appName: "Ghostty", bundleID: "com.mitchellh.ghostty",
+                legacyDir: "GhosttyBootAnimation-none", cornerRadius: 10, defaults: animations[0].defaults),
     ]
 }
 
@@ -1404,8 +1411,18 @@ final class Controller: NSObject {
     var installed: Bool {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: p.bundleID) != nil || targetRunning || show != nil
     }
-    var introURL: URL { Bundle.main.url(forResource: "intro", withExtension: "mp4", subdirectory: p.key)! }
-    var loopURL: URL { Bundle.main.url(forResource: "loop", withExtension: "mp4", subdirectory: p.key)! }
+    var anim: Profile = Profile.animations[0]
+    var introURL: URL { Bundle.main.url(forResource: "intro", withExtension: "mp4", subdirectory: anim.key)! }
+    var loopURL: URL { Bundle.main.url(forResource: "loop", withExtension: "mp4", subdirectory: anim.key)! }
+    /// [local patch] pick a random animation and take its timing/subtitles; keep user's alpha/volume/toggles
+    func pickAnimation() {
+        let forced = CommandLine.arguments.firstIndex(of: "--anim").flatMap { i in i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : nil }
+        anim = Profile.animations.first { $0.key == forced } ?? Profile.animations.randomElement()!
+        config.fadeStartSeconds = anim.defaults.fadeStartSeconds
+        config.showSubtitles = anim.defaults.showSubtitles
+        config.subtitles = anim.defaults.subtitles
+        log("这次用动画 \(anim.menuTitle)")
+    }
     func log(_ msg: String) { globalLog("[\(p.menuTitle)] \(msg)") }
 
     /// 二级菜单：就是原来单独版的那一整套
@@ -1521,6 +1538,7 @@ final class Controller: NSObject {
         let args = CommandLine.arguments
         let testRepeats = args.firstIndex(of: "--repeats").flatMap { i in i + 1 < args.count ? Int(args[i + 1]) : nil }
         let repeats = min(1000, max(1, testRepeats ?? 1000))
+        pickAnimation()
         let timeline = buildTimeline(intro: withIntro ? introURL : nil, loop: loopURL, repeats: repeats)
         let fresh = findTargetWindow(pid: pid, ignoredNumbers: app?.overlayWindowNumbers ?? [], preferred: target.number, allowSwitch: false, exactTarget: true)
         if fresh == nil && !windowExists(pid: pid, number: target.number) {
@@ -2068,7 +2086,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func controller(for bundleID: String?) -> Controller? { controllers.first { $0.p.bundleID == bundleID } }
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        UserDefaults.standard.register(defaults: [Updater.autoCheckKey: true])
+        UserDefaults.standard.register(defaults: [Updater.autoCheckKey: false])
         controllers = Profile.all.map { Controller($0, app: self) }
         let args = CommandLine.arguments
         // 测试用：--preview / --loop-only 配 --profile claude|gpt|antigravity|deepseek，对着已经开着的窗口放一场就退出
