@@ -48,6 +48,12 @@ struct Profile {
                 defaults: Config(fade: 11.7, showSubs: true, subs: [
                     Subtitle(text: "Where the moonlight falls, the deep answers.", start: 0.0, end: 3.833),
                     Subtitle(text: "Name your target, I never miss!", start: 4.334, end: 6.8)])),
+        Profile(key: "kyogre", menuTitle: "Kyogre", appName: "Kyogre", bundleID: "", legacyDir: "", cornerRadius: 10,
+                defaults: Config(fade: 4.5, showSubs: false, subs: [])),   // [local] from Edge live-wallpaper extension
+        Profile(key: "rayquaza", menuTitle: "Rayquaza", appName: "Rayquaza", bundleID: "", legacyDir: "", cornerRadius: 10,
+                defaults: Config(fade: 4.5, showSubs: false, subs: [])),   // [local] from Edge live-wallpaper extension
+        Profile(key: "lugia", menuTitle: "Lugia", appName: "Lugia", bundleID: "", legacyDir: "", cornerRadius: 10,
+                defaults: Config(fade: 4.5, showSubs: false, subs: [])),   // [local] from Edge live-wallpaper extension
     ]
     // [local patch] watched apps; each launch plays a random one of `animations`
     static let all: [Profile] = [

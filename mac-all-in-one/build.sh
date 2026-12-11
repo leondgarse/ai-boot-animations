@@ -7,7 +7,7 @@ command -v swiftc >/dev/null || { echo "需要先装 Xcode 命令行工具：xco
 [[ -f VERSION ]] || { echo "找不到 VERSION 文件"; exit 1; }
 VERSION=$(tr -d '[:space:]' < VERSION)
 [[ -n "$VERSION" ]] || { echo "VERSION 文件为空"; exit 1; }
-typeset -A SRC=(claude ../claude gpt ../codex antigravity ../antigravity deepseek ../deepseek)
+typeset -A SRC=(claude ../claude gpt ../codex antigravity ../antigravity deepseek ../deepseek kyogre ../extra/kyogre rayquaza ../extra/rayquaza lugia ../extra/lugia)
 for k d in ${(kv)SRC}; do
   [[ -f "$d/assets/intro.mp4" && -f "$d/assets/loop.mp4" ]] || { echo "找不到 $k 的动画：$d/assets/"; exit 1; }
 done
