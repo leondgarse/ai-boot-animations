@@ -1404,6 +1404,53 @@ final class Controller: NSObject {
         config = Config.load(p)
         super.init()
         buildSubmenu()
+        if p.key == "ghostty" { startWindowWatch() }
+    }
+
+    // [local patch] Ghostty keeps running after its last window closes, so "opening" it
+    // usually just makes a new window. Fire on a new window number that also raises the
+    // on-screen window count (a new tab hides the old tab, so the count stays the same).
+    var watchPid: pid_t = -1
+    var knownWindows = Set<Int>()
+    var lastOnScreen = 0
+    var watchTimer: Timer?
+    func ghosttyWindows(pid: pid_t) -> (all: Set<Int>, onScreen: Int) {
+        guard let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return ([], 0) }
+        var all = Set<Int>(), on = 0
+        for w in list {
+            guard (w[kCGWindowOwnerPID as String] as? Int32) == pid,
+                  (w[kCGWindowLayer as String] as? Int) == 0,
+                  let num = w[kCGWindowNumber as String] as? Int,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  (b["Width"] ?? 0) >= 300, (b["Height"] ?? 0) >= 200 else { continue }
+            all.insert(num)
+            if (w[kCGWindowIsOnscreen as String] as? Bool) == true { on += 1 }
+        }
+        return (all, on)
+    }
+    func startWindowWatch() {
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.watchTick() }
+        RunLoop.main.add(t, forMode: .common)
+        watchTimer = t
+    }
+    func watchTick() {
+        guard let a = NSRunningApplication.runningApplications(withBundleIdentifier: p.bundleID).first else { watchPid = -1; return }
+        let pid = a.processIdentifier
+        let (all, on) = ghosttyWindows(pid: pid)
+        defer { knownWindows.formUnion(all); knownWindows.formIntersection(all.union(knownWindows)); lastOnScreen = on }
+        if pid != watchPid { watchPid = pid; knownWindows = all; return }   // fresh launch: launched() handles it
+        let new = all.subtracting(knownWindows)
+        guard !new.isEmpty, on > lastOnScreen, waiting == nil else { return }
+        config = Config.load(p)
+        guard config.playIntro || config.loopBackground else { return }
+        let num = new.max()!
+        log("Ghostty 新窗口 \(num)，播放")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, let t = findTargetWindow(pid: pid, ignoredNumbers: self.app?.overlayWindowNumbers ?? [], preferred: num, allowSwitch: false, exactTarget: true) else { return }
+            self.show?.teardown(); self.show = nil
+            self.start(pid: pid, target: t, withIntro: self.config.playIntro, exitWhenDone: false)
+            self.app?.syncIcon()
+        }
     }
 
     var targetRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: p.bundleID).isEmpty }
