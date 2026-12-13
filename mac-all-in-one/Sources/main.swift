@@ -40,6 +40,11 @@ struct Profile {
                 defaults: Config(fade: 11.4, showSubs: true, subs: [
                     Subtitle(text: "Every answer... is already in my hand.", start: 3.2, end: 7.2),
                     Subtitle(text: "All I lack... is your question.", start: 8.65, end: 11.6)])),
+        Profile(key: "gpt_sword", menuTitle: "GPT 拔剑", appName: "ChatGPT", bundleID: "com.openai.codex",
+                legacyDir: "GPTBootAnimation", cornerRadius: 17,
+                defaults: Config(fade: 9.4, showSubs: true, subs: [
+                    Subtitle(text: "The storm has passed...", start: 5.1, end: 6.6),
+                    Subtitle(text: "Now, I'm listening.", start: 7.0, end: 8.3)])),
         Profile(key: "antigravity", menuTitle: "Gemini", appName: "Antigravity", bundleID: "com.google.antigravity",
                 legacyDir: "AntigravityBootAnimation", cornerRadius: 17,
                 defaults: Config(fade: 12.93, showSubs: false, subs: [   // 成片已经烧录了字幕，不再另画
@@ -1714,13 +1719,22 @@ final class Controller: NSObject {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: p.bundleID) != nil || targetRunning || show != nil
     }
     var anim: Profile = Profile.animations[0]
-    var introURL: URL { Bundle.main.url(forResource: "intro", withExtension: "mp4", subdirectory: anim.key)! }
-    var loopURL: URL { Bundle.main.url(forResource: "loop", withExtension: "mp4", subdirectory: anim.key)! }
+    var introURL: URL {
+        anim.key == "gpt_sword"
+            ? Bundle.main.url(forResource: "intro_sword", withExtension: "mp4", subdirectory: "gpt")!
+            : Bundle.main.url(forResource: "intro", withExtension: "mp4", subdirectory: anim.key)!
+    }
+    var loopURL: URL {
+        anim.key == "gpt_sword"
+            ? Bundle.main.url(forResource: "loop_sword", withExtension: "mp4", subdirectory: "gpt")!
+            : Bundle.main.url(forResource: "loop", withExtension: "mp4", subdirectory: anim.key)!
+    }
     /// [local patch] pick a random animation and take its timing/subtitles; keep user's alpha/volume/toggles
     func pickAnimation() {
         let forced = CommandLine.arguments.firstIndex(of: "--anim").flatMap { i in i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : nil }
         anim = Profile.animations.first { $0.key == (forced ?? config.animation) } ?? Profile.animations.randomElement()!
         config.fadeStartSeconds = anim.defaults.fadeStartSeconds
+        config.fadeDurationSeconds = anim.key == "gpt_sword" ? 0.95 : 1.2
         config.showSubtitles = anim.defaults.showSubtitles
         config.subtitles = anim.defaults.subtitles
         log("这次用动画 \(anim.menuTitle)")
